@@ -1,7 +1,7 @@
 ---
 name: hdc1000
 description: Driver for HDC1000 temperature and humidity sensor
-version: 1.0.8
+version: 1.0.9
 groups:
   - temperature
   - humidity
@@ -10,7 +10,6 @@ code_owners:
 depends:
   - i2cdev
   - log
-  - esp_idf_lib_helpers
 thread_safe: yes
 license: BSD-3-Clause
 copyrights:

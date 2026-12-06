@@ -9,7 +9,7 @@
  * 2. Redistributions in binary form must reproduce the above copyright notice,
  *    this list of conditions and the following disclaimer in the documentation
  *    and/or other materials provided with the distribution.
- * 3. Neither the name of the copyright holder nor the names of itscontributors
+ * 3. Neither the name of the copyright holder nor the names of its contributors
  *    may be used to endorse or promote products derived from this software without
  *    specific prior written permission.
  *
@@ -90,7 +90,7 @@ static esp_err_t update_reg_nolock(hdc1000_t *dev, uint8_t reg, uint16_t val, ui
 {
     uint16_t v;
     CHECK(read_reg_nolock(dev, reg, &v));
-    v = (v & mask) | (val & mask);
+    v = (v & ~mask) | (val & mask);
     return write_reg_nolock(dev, reg, v);
 }
 
@@ -138,9 +138,7 @@ esp_err_t hdc1000_init_desc(hdc1000_t *dev, uint8_t addr, i2c_port_t port, gpio_
     dev->i2c_dev.addr = addr;
     dev->i2c_dev.cfg.sda_io_num = sda_gpio;
     dev->i2c_dev.cfg.scl_io_num = scl_gpio;
-#if HELPER_TARGET_IS_ESP32
     dev->i2c_dev.cfg.master.clk_speed = I2C_FREQ_HZ;
-#endif
 
     return i2c_dev_create_mutex(&dev->i2c_dev);
 }
@@ -160,8 +158,9 @@ esp_err_t hdc1000_init(hdc1000_t *dev)
 
     I2C_DEV_TAKE_MUTEX(&dev->i2c_dev);
 
-    // reset
+    // reset, then the chip is back to its defaults: 14 bits, both measurements
     I2C_DEV_CHECK(&dev->i2c_dev, update_reg_nolock(dev, REG_CONFIG, BIT(BIT_CONFIG_RST), BIT(BIT_CONFIG_RST)));
+    dev->mode = HDC1000_MEASURE_BOTH;
     // wait
     int64_t start = esp_timer_get_time();
     while (true)
@@ -178,7 +177,6 @@ esp_err_t hdc1000_init(hdc1000_t *dev)
             break;
         vTaskDelay(1);
     }
-    dev->mode = HDC1000_MEASURE_BOTH;
 
 exit:
     I2C_DEV_GIVE_MUTEX(&dev->i2c_dev);
@@ -191,12 +189,13 @@ esp_err_t hdc1000_get_serial(hdc1000_t *dev, uint64_t *serial)
 
     I2C_DEV_TAKE_MUTEX(&dev->i2c_dev);
 
-    *serial = 0;
+    uint16_t h, m, l;
 
-    uint16_t *dst = (uint16_t *)serial;
-    I2C_DEV_CHECK(&dev->i2c_dev, read_reg_nolock(dev, REG_SERIAL_L, dst));
-    I2C_DEV_CHECK(&dev->i2c_dev, read_reg_nolock(dev, REG_SERIAL_M, ++dst));
-    I2C_DEV_CHECK(&dev->i2c_dev, read_reg_nolock(dev, REG_SERIAL_H, ++dst));
+    I2C_DEV_CHECK(&dev->i2c_dev, read_reg_nolock(dev, REG_SERIAL_H, &h));
+    I2C_DEV_CHECK(&dev->i2c_dev, read_reg_nolock(dev, REG_SERIAL_M, &m));
+    I2C_DEV_CHECK(&dev->i2c_dev, read_reg_nolock(dev, REG_SERIAL_L, &l));
+
+    *serial = ((uint64_t)h << 25) | ((uint64_t)m << 9) | (l >> 7);
 
     I2C_DEV_GIVE_MUTEX(&dev->i2c_dev);
 
@@ -250,8 +249,11 @@ esp_err_t hdc1000_set_measurement_mode(hdc1000_t *dev, hdc1000_measurement_mode_
 {
     CHECK_ARG(dev && mode <= HDC1000_MEASURE_BOTH);
 
-    dev->mode = mode;
-    return update_reg(dev, REG_CONFIG, mode == HDC1000_MEASURE_BOTH ? BIT(BIT_CONFIG_MODE) : 0, BIT(BIT_CONFIG_MODE));
+    esp_err_t err = update_reg(dev, REG_CONFIG,
+                               mode == HDC1000_MEASURE_BOTH ? BIT(BIT_CONFIG_MODE) : 0, BIT(BIT_CONFIG_MODE));
+    if (err == ESP_OK)
+        dev->mode = mode;
+    return err;
 }
 
 esp_err_t hdc1000_get_resolution(hdc1000_t *dev, hdc1000_temperature_resolution_t *tres, hdc1000_humidity_resolution_t *hres)
