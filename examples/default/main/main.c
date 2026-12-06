@@ -21,15 +21,15 @@ void task(void *pvParameters)
     ESP_ERROR_CHECK(hdc1000_init_desc(&dev, CONFIG_EXAMPLE_I2C_ADDR, 0, CONFIG_EXAMPLE_I2C_MASTER_SDA, CONFIG_EXAMPLE_I2C_MASTER_SCL));
     ESP_ERROR_CHECK(hdc1000_init(&dev));
 
-    uint32_t serial[2];
+    uint64_t serial;
     uint16_t dev_id, manuf_id;
 
-    ESP_ERROR_CHECK(hdc1000_get_serial(&dev, (uint64_t *)serial));
+    ESP_ERROR_CHECK(hdc1000_get_serial(&dev, &serial));
     ESP_ERROR_CHECK(hdc1000_get_manufacturer_id(&dev, &manuf_id));
     ESP_ERROR_CHECK(hdc1000_get_device_id(&dev, &dev_id));
 
-    ESP_LOGI(TAG, "HDC1000, Manufacturer ID: 0x%04x, device ID: 0x%04x, serial number: 0x%08" PRIx32 "%08" PRIx32,
-             manuf_id, dev_id, serial[0], serial[1]);
+    ESP_LOGI(TAG, "Manufacturer ID: 0x%04x, device ID: 0x%04x (%s), serial number: 0x%010" PRIx64,
+             manuf_id, dev_id, dev_id == 0x1050 ? "HDC1080" : "HDC1000", serial);
 
     float temperature, humidity;
 
@@ -45,7 +45,7 @@ void task(void *pvParameters)
     }
 }
 
-void app_main()
+void app_main(void)
 {
     ESP_ERROR_CHECK(i2cdev_init());
     xTaskCreatePinnedToCore(task, TAG, configMINIMAL_STACK_SIZE * 8, NULL, 5, NULL, APP_CPU_NUM);
